@@ -1,13 +1,3 @@
-#!/usr/bin/env bash
-# =============================================================================
-# install.sh - install (or uninstall) vpn-cli
-#
-#   ./install.sh               Install to /usr/local/bin
-#   ./install.sh --uninstall   Remove the installed script (config is kept)
-#
-# Run it as your normal user (NOT with sudo). It calls sudo itself only when
-# needed, so the config file ends up in YOUR home directory.
-# =============================================================================
 
 set -eu
 
