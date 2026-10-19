@@ -134,12 +134,6 @@ VPN_CONFIG=~/.config/vpn-cli/work vpn
 
 `vpn` runs `expect` under `sudo`, so `sudo` asks for your password normally in your terminal (hidden, like any other sudo prompt). `expect` then starts `openconnect --background --no-dtls` and answers its prompts (certificate confirmation, username, password). Your VPN credentials are passed to `expect` through a pipe, so they never show up in `ps` output, in environment variables or in files on disk. Once connected, `openconnect` detaches into the background; `vpn off` stops it with `pkill -x openconnect`.
 
-## Security notes
-
-- Your password is stored **in plain text** in the config file. That is why the file must be `chmod 600`. For stronger setups, consider a password manager or a keyring and adapt `load_config` accordingly.
-- The script automatically accepts the server's certificate prompt. If you want strict verification, pin the certificate with openconnect's `--servercert` option instead.
-- **Never commit your real config file.** The included `.gitignore` helps, but double-check before pushing.
-
 ## Troubleshooting
 
 | Problem                                   | Fix                                                        |
