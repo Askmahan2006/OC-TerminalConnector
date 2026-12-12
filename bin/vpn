@@ -22,12 +22,15 @@
 
 set -u   # treat use of unset variables as an error (catches typos)
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 
 # Where the config lives. Respects XDG_CONFIG_HOME; can be overridden with the
 # VPN_CONFIG environment variable (handy for testing or multiple profiles).
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/vpn-cli"
 CONFIG_FILE="${VPN_CONFIG:-$CONFIG_DIR/config}"
+
+# "Darwin" on macOS, "Linux" on Linux.
+OS="$(uname -s)"
 
 # -----------------------------------------------------------------------------
 # Helper functions
@@ -42,8 +45,17 @@ die() {
 # Make sure every command passed as an argument is installed.
 require_cmd() {
     for cmd in "$@"; do
-        command -v "$cmd" >/dev/null 2>&1 \vert{}\vert{} die "'$cmd' is not installed."
+        command -v "$cmd" >/dev/null 2>&1 || die "'$cmd' is not installed."
     done
+}
+
+# Return 0 if the hostname resolves. macOS has no `getent`.
+resolves() {
+    if [ "$OS" = "Darwin" ]; then
+        dscacheutil -q host -a name "$1" | grep -q 'address'
+    else
+        getent hosts "$1" >/dev/null 2>&1
+    fi
 }
 
 # Return 0 if an openconnect process is running, 1 otherwise.
@@ -143,8 +155,8 @@ load_config() {
     fi
 
     # The file holds a password, so refuse to use it if other users can read it.
-    # `find -perm /077` matches any group/other permission bit (works on GNU find).
-    if [ -n "$(find "$CONFIG_FILE" -perm /077 2>/dev/null)" ]; then
+    # Characters 5-10 of `ls -l` are the group/other bits (same on GNU and BSD).
+    if [ "$(ls -ldL "$CONFIG_FILE" | cut -c5-10)" != "------" ]; then
         die "$CONFIG_FILE is readable by other users.
        Fix it with: chmod 600 $CONFIG_FILE"
     fi
@@ -164,7 +176,10 @@ load_config() {
 # -----------------------------------------------------------------------------
 
 connect() {
-    require_cmd openconnect expect sudo pgrep setsid
+    # What detaches openconnect from the terminal: setsid (Linux) or perl (macOS).
+    local detach="setsid"
+    [ "$OS" = "Darwin" ] && detach="perl"
+    require_cmd openconnect expect sudo pgrep "$detach"
     load_config
 
     if is_running; then
@@ -192,6 +207,7 @@ connect() {
 gets stdin server
 gets stdin user
 gets stdin pass
+gets stdin openconnect      ;# full path, in case sudo changes PATH
 
 set timeout 60
 set tries 0
@@ -201,7 +217,12 @@ log_user 0                  ;# hide expect's own "spawn ..." line
 # sends SIGHUP to openconnect and it exits right after going to the background
 # ("User detached from session (SIGHUP); exiting"). -w keeps the terminal alive
 # until openconnect has finished logging in and forked into the background.
-spawn setsid -w openconnect --server=$server --background --no-dtls
+if {$tcl_platform(os) eq "Darwin"} {
+    # macOS has no setsid: perl forks, calls setsid and waits (like "setsid -w").
+    spawn perl -MPOSIX -e {fork and do { wait; exit($? >> 8) }; setsid; exec @ARGV} $openconnect --server=$server --background --no-dtls
+} else {
+    spawn setsid -w $openconnect --server=$server --background --no-dtls
+}
 log_user 1                  ;# but show openconnect's messages
 expect {
     "Enter 'yes' to accept" {
@@ -232,7 +253,7 @@ expect {
 }
 EOF
 
-    printf '%s\n%s\n%s\n' "$VPN_SERVER" "$VPN_USERNAME" "$VPN_PASSWORD" \
+    printf '%s\n%s\n%s\n%s\n' "$VPN_SERVER" "$VPN_USERNAME" "$VPN_PASSWORD" "$(command -v openconnect)" \
         | sudo expect -c "$expect_script" \
         || die "could not connect (see the message above)."
 
@@ -277,7 +298,7 @@ change_server() {
     esac
 
     # Make sure the name actually resolves before we save it.
-    getent hosts "$new_server" >/dev/null 2>&1 \
+    resolves "$new_server" \
         || die "cannot resolve $new_server. Server not changed."
 
     load_config   # also verifies the file exists and has safe permissions

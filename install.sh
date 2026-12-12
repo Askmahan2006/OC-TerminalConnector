@@ -1,4 +1,4 @@
-
+#!/usr/bin/env bash
 set -eu
 
 PREFIX="${PREFIX:-/usr/local}"                 # override: PREFIX=$HOME/.local ./install.sh
@@ -31,17 +31,44 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 # ---- Check dependencies -----------------------------------------------------
-missing=""
-for cmd in bash openconnect expect sudo setsid; do
-    command -v "$cmd" >/dev/null 2>&1 || missing="$missing $cmd"
-done
+OS="$(uname -s)"
+case "$OS" in
+    Darwin) deps="bash openconnect expect sudo perl" ;;
+    Linux)  deps="bash openconnect expect sudo setsid" ;;
+    *)      echo "Unsupported system: $OS" >&2; exit 1 ;;
+esac
+
+find_missing() {
+    missing=""
+    for cmd in $deps; do
+        command -v "$cmd" >/dev/null 2>&1 || missing="$missing $cmd"
+    done
+}
+find_missing
+
+# macOS: install what is missing with Homebrew (brew must NOT run as root).
+if [ -n "$missing" ] && [ "$OS" = "Darwin" ]; then
+    if ! command -v brew >/dev/null 2>&1; then
+        echo "Missing dependencies:$missing"
+        echo "Install Homebrew first (https://brew.sh), then run this script again."
+        exit 1
+    fi
+    for cmd in $missing; do
+        case "$cmd" in
+            openconnect|expect) brew install "$cmd" ;;
+        esac
+    done
+    find_missing
+fi
 
 if [ -n "$missing" ]; then
     echo "Missing dependencies:$missing"
-    echo "Install them first, for example:"
-    echo "  Debian/Ubuntu : sudo apt install openconnect expect"
-    echo "  Fedora/RHEL   : sudo dnf install openconnect expect"
-    echo "  Arch          : sudo pacman -S openconnect expect"
+    if [ "$OS" = "Linux" ]; then
+        echo "Install them first, for example:"
+        echo "  Debian/Ubuntu : sudo apt install openconnect expect"
+        echo "  Fedora/RHEL   : sudo dnf install openconnect expect"
+        echo "  Arch          : sudo pacman -S openconnect expect"
+    fi
     exit 1
 fi
 
